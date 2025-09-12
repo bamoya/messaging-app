@@ -1,5 +1,5 @@
 services:
-  messaging-app-db:
+  postgres:
     container_name: messaging-app-postgres
     image: postgres:16
     environment:
@@ -21,17 +21,19 @@ services:
       timeout: 5s
       retries: 5
 
-  messaging-app-auth-server:
+  keycloak:
     container_name: messaging-app-keycloak
     image: quay.io/keycloak/keycloak:26.0.0
     ports:
-      - 9090:8080
+      - 9090:9090
     environment:
       # Admin credentials for the Keycloak UI
       KC_BOOTSTRAP_ADMIN_USERNAME: bamoya
       KC_BOOTSTRAP_ADMIN_PASSWORD: bamoya
 
       # Recommended for development to avoid HTTPS issues
+      KC_HOSTNAME: keycloak
+      KC_HTTP_PORT: 9090
       KC_HTTP_ENABLED: "true"
       KC_PROXY: edge
     networks:
@@ -39,11 +41,11 @@ services:
     volumes:
       - ./infra/keycloak/messaging-app.json:/opt/keycloak/data/import/messaging-app.json
     depends_on:
-      messaging-app-db:
-        condition: service_healthy
-    command: start-dev --import-realm
+      postgres :
+        condition : service_healthy
+    command: start-dev --http-port=9090 --import-realm 
 
-  messaging-app-api:
+  app-api:
     image: bamoya/messaging-api:latest
     container_name: messaging-app-api
     build:
@@ -54,9 +56,11 @@ services:
     networks:
       - messaging-app-network
     depends_on:
-      - messaging-app-db
-      - messaging-app-auth-server
-  messaging-app-ui:
+      postgres:
+        condition: service_healthy
+      keycloak: 
+        condition: service_started
+  app-ui:
     image: bamoya/messaging-ui:latest
     container_name: messaging-app-ui
     build:
@@ -67,7 +71,10 @@ services:
     networks:
       - messaging-app-network
     depends_on:
-      - messaging-app-api
+      app-api:
+        condition: service_started
+      keycloak:
+        condition: service_started
 networks:
   messaging-app-network:
     driver: bridge
